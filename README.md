@@ -31,6 +31,26 @@ AIGC:
 | 多级缓存 | 直链 45 分钟（含 20 分钟验活）、搜索结果 10 分钟、跨平台映射 12 小时 |
 | 失败冷却 | 单链路连续失败 3 次冷却 90 秒，避免持续撞墙拖慢播放 |
 
+## 下载与发行版
+
+正式版本统一通过 GitHub Releases 发布，建议从最新发行版页面获取，按版本号取对应脚本资产：
+
+| 入口 | 地址 |
+| --- | --- |
+| 最新发行版 | https://github.com/SkylarHan/lx-fusion-mega/releases/latest |
+| v3.4.0 脚本直链 | https://github.com/SkylarHan/lx-fusion-mega/releases/download/v3.4.0/lx-fusion-mega-v3.4.0.js |
+
+配套文档：
+
+- 发行说明（v3.4.0）：[docs/release-notes-v3.4.0.md](docs/release-notes-v3.4.0.md)，含该版本的核心修复、回归实测结果、已知边界与免责声明。
+- 版本历史：[CHANGELOG.md](CHANGELOG.md)，按版本记录全部变更与设计取舍。
+
+三步导入：
+
+1. **下载脚本**：从上面 v3.4.0 直链（或发行版页面的 Assets）下载 `lx-fusion-mega-v3.4.0.js`，本地保存后**不要重命名为 `.txt`**。
+2. **导入自定义源**：打开洛雪音乐助手 → 设置 → 自定义源 → 导入该 `.js` 文件，并只启用这一个源（不要与其他聚合音源同时勾选，否则多个脚本会抢答同一次请求）。
+3. **验证可播**：随机播放几首热门歌曲（含一首无版权需跨平台的歌），确认能正常出声；升级后清理一次歌曲缓存，旧直链可能仍是上一版留下的短片段。
+
 ## 安装
 
 1. 下载 [src/lx-fusion-mega.js](src/lx-fusion-mega.js)。
