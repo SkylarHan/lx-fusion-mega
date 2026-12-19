@@ -1,3 +1,14 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: 9902376ebe9a245bb2d60c0ae043b80c_a61d1205fbba11f19b6352540072b1e8
+    ReservedCode1: 8/eQi42QdgH87uQi2p7g+yS9ZmEtxhr2QoTqDP0mDc/K4MQaNWHh6se7TVwBbM7ciCuX8ggX6jdiHfkF4a0as9aJ+6TVA5OM3koZSIiJM8B2ovDK0EAjWdmAsZBFbIlkXSpy/b2u0UCgQqudlJVmP3JsnoB0XHnW2YnADqZcUtzWDwYI58AaJsAxms0=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: 9902376ebe9a245bb2d60c0ae043b80c_a61d1205fbba11f19b6352540072b1e8
+    ReservedCode2: 8/eQi42QdgH87uQi2p7g+yS9ZmEtxhr2QoTqDP0mDc/K4MQaNWHh6se7TVwBbM7ciCuX8ggX6jdiHfkF4a0as9aJ+6TVA5OM3koZSIiJM8B2ovDK0EAjWdmAsZBFbIlkXSpy/b2u0UCgQqudlJVmP3JsnoB0XHnW2YnADqZcUtzWDwYI58AaJsAxms0=
+---
+
 # 上游接口清单
 
 本项目不含任何密钥，全部依赖第三方公开接口。以下清单按 2026-12-19 实测整理，
@@ -51,3 +62,4 @@ QQ 官方 `musicu` 接口实测 `purl=""`，不可用。部分歌曲只给 60 �
 
 以上接口均由第三方提供，本项目仅做适配转发，不对其合法性、稳定性、内容正确性作任何担保。
 如接口提供方要求下线，请提交 issue，会及时移除。
+*（内容由AI生成，仅供参考）*

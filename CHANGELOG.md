@@ -1,3 +1,14 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: 9902376ebe9a245bb2d60c0ae043b80c_a4a159d1fbba11f19b6352540072b1e8
+    ReservedCode1: b3gjnBPDj1NLHkeexuzgqsqNfCHifEBytqCKKYEzoM9Ke+5oMZTpuxgwy/cLjP9ynON6xB5IpBsr0WaomXB7CwcJhU3j1Lgvzri82SNYnsZe2xK+YhhDZoUyy7oWwBOXlpJIrNIeqeL8I1p3ps7TCJjvEHl8QHGMVC7kvZyLV8bG8itAV/VDWuJ8YeM=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: 9902376ebe9a245bb2d60c0ae043b80c_a4a159d1fbba11f19b6352540072b1e8
+    ReservedCode2: b3gjnBPDj1NLHkeexuzgqsqNfCHifEBytqCKKYEzoM9Ke+5oMZTpuxgwy/cLjP9ynON6xB5IpBsr0WaomXB7CwcJhU3j1Lgvzri82SNYnsZe2xK+YhhDZoUyy7oWwBOXlpJIrNIeqeL8I1p3ps7TCJjvEHl8QHGMVC7kvZyLV8bG8itAV/VDWuJ8YeM=
+---
+
 # 更新日志
 
 ## v3.4.0（2026-12-19）
@@ -35,21 +46,22 @@
 
 三目录融合版，加入测速与搜索排序。
 
-- 三份音源包（v260507 / V261212 / V261219）全量扫描，提取可用搜索与取流接口
+- 三份公开音源包全量扫描，提取可用搜索与取流接口
 - 新增 `measureTtfb` 首字节测速、`raceByTtfb` 并发竞速、`rankByKeyword` 搜索结果重排
 - 新增网易云搜索（不依赖 GD Studio，规避 Cloudflare 429）
 - 严格同名匹配 + 版本标签降权，默认阈值 0.68
 
 ## v2.0.0（2026-12-19）
 
-基于 v260507 音源包（68 个 js + 解压 250 个 js）的融合版。
+基于一份大型公开音源包（68 个 js + 解压 250 个 js）的融合版。
 
 - 新增 cyapi、海棠、念心、忆音、Meting 链路
 - 新增并发竞速与 `probePlayable` 真实可播探测
 
 ## v1.0.0（2026-12-19）
 
-基于 V261212 音源包（26 个 js，14 个一般 + 12 个优质）的首版聚合。
+基于另一份公开音源包（26 个 js，14 个一般 + 12 个优质）的首版聚合。
 
 - 网易云 / 酷我 / QQ / 酷狗 / 咪咕原生取流
 - 缓存、失败冷却、严格匹配、翻唱兜底
+*（内容由AI生成，仅供参考）*

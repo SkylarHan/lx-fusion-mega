@@ -1,3 +1,14 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: 9902376ebe9a245bb2d60c0ae043b80c_a2fbff5dfbba11f1b7a2525400f8a581
+    ReservedCode1: lC7d+MMmY/G8qbZAf6dS7+lT97jGfb7yqf8gH039teGaeAI5R3rqUrKeDk41X/EKSJ1cVlA1zZDn7BFx+shAFYnYgLAGC4SBLe8RrpTBba5wvVyx6rF8FOkwGzx36Gnxy2/tKxtJcJPPdB4JRBTosL3QSOhUCI0lrFY2QkO/NIY0/z4gSfhlx1onprw=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: 9902376ebe9a245bb2d60c0ae043b80c_a2fbff5dfbba11f1b7a2525400f8a581
+    ReservedCode2: lC7d+MMmY/G8qbZAf6dS7+lT97jGfb7yqf8gH039teGaeAI5R3rqUrKeDk41X/EKSJ1cVlA1zZDn7BFx+shAFYnYgLAGC4SBLe8RrpTBba5wvVyx6rF8FOkwGzx36Gnxy2/tKxtJcJPPdB4JRBTosL3QSOhUCI0lrFY2QkO/NIY0/z4gSfhlx1onprw=
+---
+
 # 免责声明
 
 本项目（lx-fusion-mega）是一个**音源适配脚本**，只负责把公开网络接口返回的播放地址交给洛雪音乐助手，
@@ -29,3 +40,4 @@
 ---
 
 如果你不同意上述任一条款，请立即停止使用并删除本项目全部文件。
+*（内容由AI生成，仅供参考）*

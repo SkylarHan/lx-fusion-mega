@@ -1,9 +1,22 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: 9902376ebe9a245bb2d60c0ae043b80c_9fcf8db7fbba11f1b7a2525400f8a581
+    ReservedCode1: ai3v/ZWZh53Oc3QKR05ra5YfIVVsLXXdOH7iWv9L0m3Rba1Kp13k+HwQfs6wlFPS4Y0rVfIyni1yANfyoHWxcdHOKnAzj9dkJfBxideLpl4cFv9AbcekNOfBmA9+1BvS0lKoWX1TmtH0trJMYrwUwrEPd9MQMQ6vIPJilLEXVC3YB/bsBQEoCwv7U9Q=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: 9902376ebe9a245bb2d60c0ae043b80c_9fcf8db7fbba11f1b7a2525400f8a581
+    ReservedCode2: ai3v/ZWZh53Oc3QKR05ra5YfIVVsLXXdOH7iWv9L0m3Rba1Kp13k+HwQfs6wlFPS4Y0rVfIyni1yANfyoHWxcdHOKnAzj9dkJfBxideLpl4cFv9AbcekNOfBmA9+1BvS0lKoWX1TmtH0trJMYrwUwrEPd9MQMQ6vIPJilLEXVC3YB/bsBQEoCwv7U9Q=
+---
+
 # lx-fusion-mega · 洛雪音乐助手聚合音源（融合版）
 
-把三份民间音源包（v260507 / V261212 / V261219）里实测可用的取流链路合并成一个音源：
+把多个民间公开音源包（共三份）里实测可用的取流链路合并成一个音源：
 网易云、酷我、QQ、酷狗、咪咕原生直取，取不到时跨平台同名回退，并在下发前校验音频是不是完整整首歌。
 
 当前版本：**v3.4.0**
+
+作者：[SkylarHan](https://github.com/SkylarHan)
 
 ## 特性
 
@@ -76,3 +89,4 @@ DISCLAIMER.md            免责声明（使用前必读）
 ## License
 
 [MIT](LICENSE)
+*（内容由AI生成，仅供参考）*
