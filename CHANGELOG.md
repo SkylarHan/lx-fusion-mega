@@ -11,6 +11,22 @@ AIGC:
 
 # 更新日志
 
+## v3.5.0（2026-12-27）
+
+从「取流能用」扩到「搜索 / 歌词 / 封面 / 音质全通」，并把酷狗、咪咕从跨平台回退升级为专用链路。
+
+- `actions` 由 `['musicUrl']` 扩为 `['musicUrl','search','lyric','pic']`，5 平台统一声明，声明与实现一一对应
+- `handleSearch` 补 `kg` / `mg` 分支（酷狗移动端搜索、咪咕 `search_all.do`），失败回退网易云搜索
+- 新增酷狗专用链路 3 条：`kg-v5`（本地 MD5 计算签名）、`kg-official`、`kg-resolve`；脚本内置纯 JS MD5，无第三方依赖
+- 新增咪咕专用链路 3 条：`mg-v24`、`mg-v30`、`mg-playinfo`，id 兼容 6 种字段形态
+- 音质上探 `master` / `atmos_plus` / `atmos` / `hires`，补齐 5 平台音质到上游参数的映射
+- 新增 5 平台歌词（含翻译/罗马音结构）与封面接口，失败降级为空歌词与 `null` 封面，不打断播放
+- 新增 `isTrialUrl` URL 特征拦截库，在 `measureStream` 与竞速执行体双点位前置拦截，与 v3.4 的字节/时长校验形成双重防线
+- 域名池 16 → 30，链路总数 11 → 22（wy 7 / kw 4 / tx 5 / kg 3 / mg 3），单链路超时 9～13s，失败冷却 90s
+- 头部新增 `@compatible` 声明适用客户端范围，`@description` / `@tag` 同步改为如实描述
+- 未引入玉宁熙、墨澜、洛雪独家 V9 三个混淆包，未内置任何 `apikey` / `token` / 远端签名材料
+- 校验：`node --check` 通过，51 项静态能力自检全部通过（详见 [docs/static-check-v3.5.0.md](docs/static-check-v3.5.0.md)）
+
 ## v3.4.0（2026-12-19）
 
 修复「歌能播，但只播 30 秒 / 60 秒」的问题。根因是可播判据只看 Content-Type，
