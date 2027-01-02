@@ -2,12 +2,12 @@
  * 超级聚合音源 [融合版]
  * @id lx-fusion-mega-v3
  * @name 超级聚合音源·融合版
- * @description 五平台直取聚合：网易云·酷我·QQ·酷狗·咪咕（酷狗 v5 签名 + 官方 getdata，咪咕 listen-url v2.4/v3.0）均为原生专用链路，跨平台同名仅作兜底。真实音频首字节测速智能选路、多上游并发竞速、严格打分防错版、URL 特征 + 完整时长双重试听拦截(30/60秒)、五平台搜索(相关性排序)、歌词与封面接口、映射缓存
- * @version 3.5.0
+ * @description 五平台直取聚合：网易云·酷我·QQ·酷狗·咪咕（酷狗 v5 签名 + 官方 getdata，咪咕 listen-url v2.4/v3.0）均为原生专用链路，跨平台同名仅作兜底。真实音频首字节测速智能选路、多上游并发竞速、采集窗口综合打分择优、音频头魔数校验、严格打分防错版、URL 特征 + 完整时长双重试听拦截(30/60秒)、五平台搜索(相关性排序)、歌词与封面接口、映射缓存
+ * @version 3.6.0
  * @author SkylarHan
  * @homepage https://github.com/SkylarHan
  * @compatible 洛雪音乐助手桌面端 2.x（需支持自定义音源 sources 注册与 musicUrl/search/lyric/pic 四类请求；已在 2.12.x 验证，低于此版本的客户端可能不支持 search/lyric/pic 三类 action）
- * @tag 聚合 融合 竞速 五平台 搜索 歌词 封面 精准匹配 快速加载 链接时效校验 完整时长校验 拦截试听片段
+ * @tag 聚合 融合 竞速 打分择优 音频头校验 五平台 搜索 歌词 封面 精准匹配 快速加载 链接时效校验 完整时长校验 拦截试听片段
  */
 
 const DEV_ENABLE = false
@@ -54,6 +54,17 @@ const TINY_AUDIO_SEC = 45
 const UNKNOWN_MIN_BYTES = 1200 * 1024
 /* 解析直链时最多跟随的重定向跳数 */
 const MAX_REDIRECT = 5
+
+/* ============ v3.6.0 新增：采集窗口与打分择优 ============ */
+/* 竞速判据从「谁先返回」升级为「谁在采集窗口内综合得分最高」。
+ * 首个链路成功后不立刻结算，而是在该窗口内继续收其余链路的结果：
+ * 优先级更高、只慢几十毫秒的链路能顶掉「先到但音质档位低 / 体积偏小」的链路。
+ * 窗口结束后立即结算；若所有链路都已给出结论（成功或失败），也会立即结算，不做无谓等待。 */
+const RACE_GATHER_MS = 240
+/* 每波并发链路数。候选后端扩容后仍控制在两波内覆盖，避免瞬时并发过高被上游限流 */
+const RACE_WAVE = 3
+/* 音频头探测读取的字节数：足够读出 ID3 / fLaC / ftyp / OggS / RIFF / ADTS 等魔数 */
+const MAGIC_BYTES = 64
 
 /* ============ 音质映射 ============ */
 /* v3.5.0：音质上限整体上探到 master / atmos_plus / atmos / hires。
@@ -170,6 +181,26 @@ async function httpPost(url, body, headers) {
     headers: h,
     body: typeof body === 'string' ? body : JSON.stringify(body),
   })
+  if (res.error) throw new Error('NET:' + res.error)
+  if (res.statusCode >= 400) throw new Error('HTTP:' + res.statusCode)
+  return res.body
+}
+
+/* v3.6.0：表单编码 POST。部分上游（如 QQ songmid 解析接口）只接受
+ * application/x-www-form-urlencoded，用 JSON 体会被当成空参、返回无直链。 */
+async function httpPostForm(url, form, headers) {
+  const src = form || {}
+  const out = []
+  Object.keys(src).forEach((k) => {
+    const v = src[k]
+    if (v === undefined || v === null || v === '') return
+    out.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(v)))
+  })
+  const h = Object.assign({
+    'User-Agent': UA,
+    'Content-Type': 'application/x-www-form-urlencoded',
+  }, headers || {})
+  const res = await rawRequest(url, { method: 'POST', headers: h, body: out.join('&') })
   if (res.error) throw new Error('NET:' + res.error)
   if (res.statusCode >= 400) throw new Error('HTTP:' + res.statusCode)
   return res.body
@@ -706,6 +737,36 @@ function checkDuration(total, expectMs) {
   return { ok: true }
 }
 
+/* v3.6.0：音频头魔数校验（第三道防线）。
+ * 有些上游把 Content-Type 写成 audio/mpeg，实际返回的却是 HTML 404 页或 JSON 错误体：
+ * 这类响应字节数很短，时长校验拿不到总长度时会直接放过，最终表现为「音频加载出错」。
+ * 因此再真实看一眼首字节：只拒绝「确证不是音频」的响应（HTML / JSON / 错误文本），
+ * 认不出的封装一律放过，避免把少见的正常音轨误杀。 */
+function sniffAudioHead(body) {
+  if (body && typeof body === 'object') return { ok: false, reason: '非音频文件头(JSON)' }
+  if (typeof body !== 'string' || !body) return { ok: true, kind: 'unknown' }
+  const head = body.slice(0, 16)
+  const magic4 = head.slice(0, 4)
+  if (magic4 === 'ID3') return { ok: true, kind: 'id3' }
+  if (magic4 === 'fLaC') return { ok: true, kind: 'flac' }
+  if (magic4 === 'OggS') return { ok: true, kind: 'ogg' }
+  if (magic4 === 'RIFF') return { ok: true, kind: 'wav' }
+  if (magic4 === 'ADIF' || magic4 === 'ADTS') return { ok: true, kind: 'aac' }
+  if (head.slice(4, 8) === 'ftyp') return { ok: true, kind: 'mp4' }
+  /* 无 ID3 的裸 MPEG 帧同步：0xFF 后接 0xE0 掩码为 0xE0 */
+  if (head.charCodeAt(0) === 0xFF && (head.charCodeAt(1) & 0xE0) === 0xE0) {
+    return { ok: true, kind: 'mpeg' }
+  }
+  const low = head.toLowerCase()
+  if (low.charAt(0) === '<') return { ok: false, reason: '非音频文件头(HTML)' }
+  const text = body.trim()
+  if (text.charAt(0) === '{' || text.charAt(0) === '[') return { ok: false, reason: '非音频文件头(JSON)' }
+  if (/^(error|refuse|fail|forbidden|not\s*found|unauthorized)/i.test(text)) {
+    return { ok: false, reason: '非音频文件头(错误文本)' }
+  }
+  return { ok: true, kind: 'unknown' }
+}
+
 /* 跟随重定向直达真实音频，一次请求同时得到「真实首字节耗时」与「音频总长度」 */
 async function measureStream(url, expectMs) {
   if (!isValidUrl(url)) return { ok: false, reason: '链接非法' }
@@ -720,7 +781,9 @@ async function measureStream(url, expectMs) {
       headers: {
         'User-Agent': UA,
         Referer: 'https://music.163.com/',
-        Range: 'bytes=0-1',
+        /* v3.6.0：由 bytes=0-1 扩到 bytes=0-63，多取的几十字节用于音频头魔数校验；
+         * 忽略 Range 的服务器本来就会整包返回，请求范围变大不会额外增加流量风险 */
+        Range: 'bytes=0-' + (MAGIC_BYTES - 1),
         Accept: '*/*',
       },
       timeout: PROBE_TIMEOUT,
@@ -738,6 +801,10 @@ async function measureStream(url, expectMs) {
     if (ct.indexOf('json') > -1 || ct.indexOf('html') > -1 || ct.indexOf('text/') > -1) {
       return { ok: false, reason: '非音频响应:' + ct }
     }
+    /* v3.6.0：Content-Type 说谎时靠首字节兜底 */
+    const sniff = sniffAudioHead(res.body)
+    if (!sniff.ok) return { ok: false, reason: sniff.reason }
+
     const total = totalBytesOf(res.headers)
     const dur = checkDuration(total, expectMs)
     if (!dur.ok) return { ok: false, reason: dur.reason, total: total }
@@ -822,6 +889,181 @@ async function resolveJsonUrl(url, headers, tag) {
   const link = extractUrlFromBody(body)
   if (!link) throw new Error((tag || 'json') + ':无直链')
   return link
+}
+
+/* ==================================================================
+ * v3.6.0 新增补充后端（全部为明文 ID 契约 + 无密钥 + 无 IP 直连）
+ * ------------------------------------------------------------------
+ * 接入取舍原则（对同批 27 个第三方音源静态审计后的结论）：
+ *   1) 只接「平台 ID → 直链」契约清晰的接口：wy 用 songId、tx 用 songmid、
+ *      kw 用 rid、kg 用 hash、mg 用 copyrightId。不接受「歌名搜索再取流」的
+ *      接口，因为它们的返回不带可信 ID，只能靠歌名撞，一旦搜错就是把别的歌
+ *      交给播放器，与「严格打分防错版」原则冲突。
+ *   2) 凡需要硬编码密钥、签名盐、设备指纹、验证码识别令牌或请求头密钥的路由一律不接入，
+ *      也不把这类凭据的任何原值复制到本文件（本文件内不含任何密钥常量）。
+ *   3) 混淆或服务端下发的脚本零引用（fish_music、墨澜、六源合、独家音源v9、
+ *      玉宁熙、aya、小Q、念心、三音源融合V9.9.9）：它们的真实取流地址在运行时
+ *      才解出，静态审计无法确认其行为与凭据来源。
+ *   4) IP 直连一律不接入：无域名意味着无法做来源判别与健康度归因，证书链也不受控。
+ *   5) 需要注册网关、令牌或付费授权码的路由不接入：这类线路有历史 429/502
+ *      与调用上限，且档位参数语义不明，接进来只会把失败率带进主路径。
+ *
+ * 关于汽水 / 抖音 / 火山车机线路的决策（本期结论：不引入）：
+ *   洛雪客户端对自定义源 source 有硬编码白名单（wy/tx/kw/kg/mg/local），
+ *   qs 作为独立 source 会被客户端直接丢弃，因此不得把 qs 声明为新 source。
+ *   把它们并入既有平台的前提是 songmid 语义可换算，而实际是：
+ *     - 汽水 / 抖音的 luna 与分享页按 track_id（int64 形如 77xxxxxxxxxxxxxxxx）
+ *       工作，与 wy 的 songId、tx 的 songmid 之间没有稳定映射，换算只能靠搜索，
+ *       一旦搜错就是把别的歌塞给播放器。
+ *     - 该线路对非客户端请求返回风控码（status_code 1000062），
+ *       历史实测取流成功率接近 0，属于「必然失败」而非「偶发失败」。
+ *     - 火山车机只有搜索端点能拿到 track_id，没有可用取流端点。
+ *   结论：不引入任何汽水 / 抖音 / 火山车机后端，宁可少几条链路，
+ *   也不把风控失败与错版风险带进已验证的核心路径。
+ *
+ * ================================================================== */
+
+const GD_SOURCE = { wy: 'netease', tx: 'tencent', kw: 'kuwo', kg: 'kugou', mg: 'migu' }
+const GD_BR = {
+  '128k': '128',
+  '192k': '192',
+  '320k': '320',
+  flac: '740',
+  flac24bit: '999',
+  hires: '999',
+  atmos: '999',
+  atmos_plus: '999',
+  master: '999',
+}
+
+const METING_SERVER = { wy: 'netease', tx: 'tencent', kw: 'kuwo', kg: 'kugou', mg: 'migu' }
+
+/* 平台 ID 归一：同一作品在各上游的 ID 形态不同，统一成平台原生 ID */
+function plainIdOf(source, musicInfo) {
+  if (source === 'kg') return kgHashOf(musicInfo)
+  if (source === 'mg') {
+    const list = mgIdList(musicInfo)
+    return list && list.length ? String(list[0]) : ''
+  }
+  const raw = String(pickId(musicInfo) || '')
+  /* 酷我 ID 在客户端里可能带 MUSIC_ 前缀，接口只认纯数字 rid */
+  return source === 'kw' ? raw.replace(/^MUSIC_/, '') : raw
+}
+
+/* 按字段名优先取直链：用于「字段名即音质档位」的接口（song_play_url_*） */
+function pickNamedUrl(obj, names, depth) {
+  const d = depth || 0
+  if (!obj || d > 5) return null
+  if (typeof obj === 'string') return isValidUrl(obj) ? obj : null
+  if (Array.isArray(obj)) {
+    for (let i = 0; i < obj.length; i++) {
+      const r = pickNamedUrl(obj[i], names, d + 1)
+      if (r) return r
+    }
+    return null
+  }
+  if (typeof obj === 'object') {
+    for (let i = 0; i < names.length; i++) {
+      const v = obj[names[i]]
+      if (typeof v === 'string' && isValidUrl(v)) return v
+    }
+    const keys = Object.keys(obj)
+    for (let i = 0; i < keys.length; i++) {
+      const r = pickNamedUrl(obj[keys[i]], names, d + 1)
+      if (r) return r
+    }
+  }
+  return null
+}
+
+/* GD Studio 多平台解析：types=url&source=&id=&br=，明文返回 { url }。
+ * 覆盖五平台，是无密钥的纯 ID 契约，按最低信任档接入。 */
+function gdStudioUrl(source, id, quality) {
+  const src = GD_SOURCE[source]
+  if (!src || !id) return ''
+  return 'https://music-api.gdstudio.xyz/api.php' + qs({
+    types: 'url',
+    source: src,
+    id: String(id),
+    br: GD_BR[quality] || '320',
+  })
+}
+
+/* Meting 系通用解析：server=&type=url&id=&br=，同为无密钥 ID 契约 */
+function qijieyaUrl(source, id, quality) {
+  const server = METING_SERVER[source]
+  if (!server || !id) return ''
+  return 'https://api.qijieya.cn/meting/' + qs({
+    server: server,
+    type: 'url',
+    id: String(id),
+    br: METING_BR[quality] || '320',
+  })
+}
+
+/* 网易云 JSON 解析（ids + level 明文契约） */
+function bugpkWyUrl(id, quality) {
+  if (!id) return ''
+  return 'https://api.bugpk.com/api/163_music' + qs({
+    type: 'json',
+    ids: String(id),
+    level: PHP_LEVEL[quality] || 'exhigh',
+  })
+}
+
+/* QQ songmid 解析：返回体按音质档位给出多个 song_play_url_* 字段 */
+function tangFields(quality) {
+  if (quality === 'master' || quality === 'atmos' || quality === 'atmos_plus') {
+    return ['song_play_url_pq', 'song_play_url_sq', 'song_play_url_hq']
+  }
+  if (quality === 'flac' || quality === 'flac24bit' || quality === 'hires') {
+    return ['song_play_url_sq', 'song_play_url_pq', 'song_play_url_hq']
+  }
+  if (quality === '320k' || quality === '192k') {
+    return ['song_play_url_hq', 'song_play_url_sq']
+  }
+  return ['song_play_url_standard', 'song_play_url_hq', 'song_play_url']
+}
+
+async function tangTxUrl(mid, quality) {
+  if (!mid) throw new Error('tang:缺少songmid')
+  const url = 'https://tang.api.s01s.cn/music_open_api.php' + qs({ mid: String(mid) })
+  const body = await httpGet(url, null, { Referer: 'https://tang.api.s01s.cn/' })
+  const link = pickNamedUrl(body, tangFields(quality), 0) || extractUrlFromBody(body)
+  if (!link) throw new Error('tang:无直链')
+  return link
+}
+
+/* QQ songmid 解析：该接口只接受表单编码的 id + type=qq，JSON 体会被当成空参 */
+async function lzmhhhTxUrl(mid) {
+  if (!mid) throw new Error('lzmhhh:缺少songmid')
+  const body = await httpPostForm(
+    'https://music.lzmhhh.com/api/music/url',
+    { id: String(mid), type: 'qq' },
+    { Referer: 'https://music.lzmhhh.com/' }
+  )
+  const link = extractUrlFromBody(body)
+  if (!link) throw new Error('lzmhhh:无直链')
+  return link
+}
+
+/* 酷狗 hash 直取：PHP 网关按 hash + level 返回直链文本或 JSON */
+function kgNianxinUrl(hash, quality) {
+  if (!hash) return ''
+  return 'https://music.nxinxz.com/kgqq/kg.php' + qs({
+    id: String(hash),
+    level: PHP_LEVEL[quality] || 'exhigh',
+    type: 'mp3',
+  })
+}
+
+function kgHaitangSoulUrl(hash, quality) {
+  if (!hash) return ''
+  return 'https://music.haitangw.cc/kgqq1/kg.php' + qs({
+    type: 'mp3',
+    id: String(hash),
+    level: PHP_LEVEL[quality] || 'exhigh',
+  })
 }
 
 /* ============ 链路池 ============ */
@@ -1011,15 +1253,65 @@ async function measureTtfb(url, expectMs) {
   return r.ok ? r.ttfb : -1
 }
 
-/* 先成功者优先：并发探测各链路真实首字节，谁先「完整出声」用谁。
- * v3.4.0 起「成功」的定义从「读到音频字节」升级为「读到音频且长度够整首歌」，
- * 只放试听片段的链路会被淘汰，让竞速继续等真正完整的链路。 */
-function raceByTtfb(source, chains, musicInfo, quality) {
+/* v3.6.0：链路综合打分。
+ * 竞速判据从「谁先返回」升级为「谁在采集窗口内得分最高」，五个维度加权：
+ *   1) 链路池位置（越靠前 = 长期验证过越可信）  2) trust 标记
+ *   3) 真实首字节耗时（越快越高）              4) 探测到的音频总字节数（越大越可能是完整音轨）
+ *   5) 链路健康评分 rating（连续失败自动掉分）
+ * 得分只用于候选之间的相对比较，绝对值无外部含义。 */
+function scoreCandidate(source, chains, chain, hit) {
+  const idx = chains.indexOf(chain)
+  let s = Math.max(0, 20 - idx) * 2
+  if (chain.trust) s += 6
+  const ttfb = Number(hit.ttfb) || 0
+  if (ttfb > 0) s += Math.max(0, 6 - ttfb / 500)
+  const total = Number(hit.total) || 0
+  if (total > 0) s += Math.min(6, (total / (3 * 1024 * 1024)) * 6)
+  const h = healthMap.get(source + '::' + chain.id)
+  if (h && h.rating) s += h.rating * 2
+  return s
+}
+
+/* v3.6.0：统一竞速内核。
+ * 并发跑一组链路，窗口内收集全部候选，按 scoreCandidate 择优返回。
+ * 「成功」的定义与 v3.5.0 一致且不可放宽——必须拿到通过全部校验的真实音频：
+ * URL 合法、无试听特征、HTTP 200/206、Content-Type 非 JSON/HTML、音频头魔数正常、长度够整首歌。
+ * 与 v3.5.0 的差别只有一处：不再「首个成功即返回」，而是在 RACE_GATHER_MS 窗口内比较后择优。 */
+function raceScored(source, chains, musicInfo, quality, recordSpeed) {
   return new Promise((resolve, reject) => {
+    if (!chains.length) return reject(new Error('无可执行链路'))
+    const expectMs = pickDurationMs(musicInfo)
     let settled = false
     let pending = chains.length
+    let gatherTimer = null
     const errors = []
-    const expectMs = pickDurationMs(musicInfo)
+    const hits = []
+
+    const finish = () => {
+      if (settled) return
+      settled = true
+      if (gatherTimer) {
+        clearTimeout(gatherTimer)
+        gatherTimer = null
+      }
+      if (!hits.length) {
+        reject(new Error(errors.join(' | ') || '竞速无可用链路'))
+        return
+      }
+      hits.sort((a, b) => b.score - a.score)
+      const top = hits[0]
+      if (recordSpeed) speedStore.set(speedKey(source, top.chain, quality), { v: top.ttfb })
+      log('race pick', source, top.chain, 'score=' + top.score.toFixed(1),
+        'ttfb=' + top.ttfb + 'ms', 'bytes=' + top.total, 'cand=' + hits.length)
+      resolve({
+        url: top.url,
+        chain: top.chain,
+        ttfb: top.ttfb,
+        total: top.total,
+        score: top.score,
+        candidates: hits.length,
+      })
+    }
 
     chains.forEach((chain) => {
       const step = async () => {
@@ -1028,30 +1320,46 @@ function raceByTtfb(source, chains, musicInfo, quality) {
         if (isTrialUrl(url)) throw new Error('URL含试听特征')
         const probe = await measureStream(url, expectMs)
         if (!probe.ok) throw new Error(probe.reason || '探测失败')
-        return { url: url, chain: chain.id, ttfb: probe.ttfb, total: probe.total }
+        return { url: url, ttfb: probe.ttfb || 0, total: probe.total || 0 }
       }
       let p
       try { p = step() } catch (e) { p = Promise.reject(e) }
       withTimeout(p, chain.timeout || PROBE_TIMEOUT * 2 + 800, chain.id)
         .then((hit) => {
-          speedStore.set(speedKey(source, hit.chain, quality), { v: hit.ttfb })
-          markHealth(source, hit.chain, true)
-          log('ttfb', hit.chain, hit.ttfb + 'ms', 'bytes=' + hit.total)
           if (settled) return
-          settled = true
-          resolve(hit)
+          markHealth(source, chain.id, true)
+          hits.push({
+            url: hit.url,
+            chain: chain.id,
+            ttfb: hit.ttfb,
+            total: hit.total,
+            score: scoreCandidate(source, chains, chain, hit),
+          })
+          pending -= 1
+          if (pending <= 0) {
+            finish()
+            return
+          }
+          /* 采集窗口：给优先级更高、只慢一点的链路一个反超机会；窗口很短，主观延迟不可感知 */
+          if (!gatherTimer) gatherTimer = setTimeout(finish, RACE_GATHER_MS)
         })
         .catch((e) => {
+          if (settled) return
           const msg = (e && e.message) || String(e)
           markHealth(source, chain.id, false)
           errors.push(chain.id + ':' + msg)
-          /* 试听片段属于「该链对该歌不可用」，在日志中单独标记，便于排查同类问题 */
+          /* 试听片段属于「该链对该歌不可用」，单独标记便于排查同类问题 */
           if (msg.indexOf('试听') > -1) log('audition rejected', chain.id, msg)
           pending -= 1
-          if (pending === 0 && !settled) reject(new Error(errors.join(' | ')))
+          if (pending <= 0) finish()
         })
     })
   })
+}
+
+/* 兼容旧调用：网易云快选走这里，额外把首字节耗时记入速度库 */
+function raceByTtfb(source, chains, musicInfo, quality) {
+  return raceScored(source, chains, musicInfo, quality, true)
 }
 
 async function wyFastUrl(musicInfo, quality) {
@@ -1101,56 +1409,29 @@ function withTimeout(promise, ms, tag) {
   })
 }
 
+/* v3.6.0：统一走 raceScored（窗口打分择优），返回值结构保持 { url, chain } 兼容原有调用方 */
 function raceGroup(source, chains, musicInfo, quality) {
-  return new Promise((resolve, reject) => {
-    if (!chains.length) return reject(new Error('无可执行链路'))
-    let finished = false
-    let pending = chains.length
-    const errors = []
-    const expectMs = pickDurationMs(musicInfo)
-
-    chains.forEach((chain) => {
-      const exec = async () => {
-        const url = await chain.run(musicInfo, quality)
-        if (!isValidUrl(url)) throw new Error('返回链接非法')
-        if (isTrialUrl(url)) throw new Error('URL含试听特征')
-        /* 与网易云同一套标准：必须能读到音频，且长度够整首歌，试听片段一律淘汰 */
-        const probe = await measureStream(url, expectMs)
-        if (!probe.ok) throw new Error(probe.reason || '探测不可播')
-        return url
-      }
-      let p
-      try {
-        p = exec()
-      } catch (e) {
-        p = Promise.reject(e)
-      }
-      withTimeout(p, chain.timeout || PROBE_TIMEOUT * 2 + 800, chain.id)
-        .then((url) => {
-          if (finished) return
-          finished = true
-          markHealth(source, chain.id, true)
-          resolve({ url: url, chain: chain.id })
-        })
-        .catch((e) => {
-          markHealth(source, chain.id, false)
-          errors.push(chain.id + ':' + ((e && e.message) || e))
-          pending -= 1
-          if (pending === 0 && !finished) {
-            reject(new Error(errors.join(' | ')))
-          }
-        })
-    })
-  })
+  return raceScored(source, chains, musicInfo, quality, false)
 }
 
 async function runChains(source, chains, musicInfo, quality) {
   const alive = chains.filter((c) => !isCooling(source, c.id))
   const cooling = chains.filter((c) => isCooling(source, c.id))
-  const ordered = alive.concat(cooling)
+  /* v3.6.0：同档链路内部按健康评分降序、稳定排序（评分相同则保持链路池原始优先级）。
+   * 「连续失败但还没触发整体冷却」的链路因此会被挤出第一波，
+   * 不必等到 COOLDOWN_HIT 次失败才降级，第一波就能少踩坑。 */
+  const ratingOf = (c) => {
+    const h = healthMap.get(source + '::' + c.id)
+    return h && h.rating ? h.rating : 1
+  }
+  const ranked = alive
+    .map((c, i) => ({ c: c, i: i, r: ratingOf(c) }))
+    .sort((a, b) => (b.r - a.r) || (a.i - b.i))
+    .map((x) => x.c)
+  const ordered = ranked.concat(cooling)
   if (!ordered.length) throw new Error('无可用链路')
 
-  const first = ordered.slice(0, Math.max(RACE_COUNT, 2))
+  const first = ordered.slice(0, Math.max(RACE_WAVE, 2))
   try {
     return await raceGroup(source, first, musicInfo, quality)
   } catch (e) {
@@ -1506,6 +1787,14 @@ const TRIAL_URL_PATTERNS = [
   /\/60s\//i,
   /trial[-_]?(url|link|stream)/i,
   /%e8%af%95%e5%90%ac/i,
+  /* v3.6.0 追加：候选源里出现的几种片段命名习惯。
+   * 只收「路径级 / 显式开关级」的特征，不接受裸 30、60 之类的通用数字，
+   * 否则会把 320k 之类的正常标记误判成试听。 */
+  /\/clip\//i,
+  /\/sample\//i,
+  /\/partial\//i,
+  /[?&](trial|audition|preview)=(1|true|yes)\b/i,
+  /\/试听\//,
 ]
 
 function isTrialUrl(url) {
@@ -1779,6 +2068,36 @@ function extraChains(source, quality) {
         timeout: 13000,
         run: async (mi) => haitangResolve('wy', pickId(mi), quality),
       },
+      {
+        /* v3.6.0：GD Studio 明文 ID 契约，无密钥。未设 trust，按最低信任档接入 */
+        id: 'gdstudio-wy',
+        timeout: 9000,
+        run: async (mi) => resolveJsonUrl(
+          gdStudioUrl('wy', plainIdOf('wy', mi), quality),
+          { Referer: 'https://music-api.gdstudio.xyz/' },
+          'gdstudio-wy'
+        ),
+      },
+      {
+        /* v3.6.0：Meting 系通用解析（server=netease），无密钥 ID 契约 */
+        id: 'qijieya-wy',
+        timeout: 9000,
+        run: async (mi) => resolveJsonUrl(
+          qijieyaUrl('wy', plainIdOf('wy', mi), quality),
+          { Referer: 'https://api.qijieya.cn/' },
+          'qijieya-wy'
+        ),
+      },
+      {
+        /* v3.6.0：网易云 JSON 解析（ids + level 明文契约） */
+        id: 'bugpk-wy',
+        timeout: 9000,
+        run: async (mi) => resolveJsonUrl(
+          bugpkWyUrl(plainIdOf('wy', mi), quality),
+          { Referer: 'https://api.bugpk.com/' },
+          'bugpk-wy'
+        ),
+      },
     ]
   }
   if (source === 'kw') {
@@ -1788,6 +2107,26 @@ function extraChains(source, quality) {
         trust: true,
         timeout: 13000,
         run: async (mi) => haitangResolve('kw', pickId(mi), quality),
+      },
+      {
+        /* v3.6.0：GD Studio（source=kuwo，PRid 只认纯数字 rid） */
+        id: 'gdstudio-kw',
+        timeout: 9000,
+        run: async (mi) => resolveJsonUrl(
+          gdStudioUrl('kw', plainIdOf('kw', mi), quality),
+          { Referer: 'https://music-api.gdstudio.xyz/' },
+          'gdstudio-kw'
+        ),
+      },
+      {
+        /* v3.6.0：Meting 系通用解析（server=kuwo） */
+        id: 'qijieya-kw',
+        timeout: 9000,
+        run: async (mi) => resolveJsonUrl(
+          qijieyaUrl('kw', plainIdOf('kw', mi), quality),
+          { Referer: 'https://api.qijieya.cn/' },
+          'qijieya-kw'
+        ),
       },
     ]
   }
@@ -1804,6 +2143,40 @@ function extraChains(source, quality) {
         trust: true,
         timeout: 13000,
         run: async (mi) => haitangResolve('tx', pickId(mi), quality),
+      },
+      {
+        /* v3.6.0：GD Studio（source=tencent，songmid 直取） */
+        id: 'gdstudio-tx',
+        timeout: 9000,
+        run: async (mi) => resolveJsonUrl(
+          gdStudioUrl('tx', plainIdOf('tx', mi), quality),
+          { Referer: 'https://music-api.gdstudio.xyz/' },
+          'gdstudio-tx'
+        ),
+      },
+      {
+        /* v3.6.0：Meting 系通用解析（server=tencent） */
+        id: 'qijieya-tx',
+        timeout: 9000,
+        run: async (mi) => resolveJsonUrl(
+          qijieyaUrl('tx', plainIdOf('tx', mi), quality),
+          { Referer: 'https://api.qijieya.cn/' },
+          'qijieya-tx'
+        ),
+      },
+      {
+        /* v3.6.0：QQ songmid 多档位解析，返回体按 song_play_url_* 逐档取链 */
+        id: 'tang-tx',
+        timeout: 9000,
+        run: async (mi) => tangTxUrl(plainIdOf('tx', mi), quality),
+      },
+      {
+        /* v3.6.0：QQ songmid 解析（表单编码 id + type=qq）。
+         * 注意：该接口不返回音质档位信息，实际音质由上游决定，
+         * 因此只作为音质档位链之外的低信任补充，靠时长与音频头校验兜底。 */
+        id: 'lzmhhh-tx',
+        timeout: 9000,
+        run: async (mi) => lzmhhhTxUrl(plainIdOf('tx', mi)),
       },
     ]
   }
@@ -1827,6 +2200,47 @@ function extraChains(source, quality) {
         timeout: 13000,
         run: async (mi) => haitangResolve('kg', kgHashOf(mi), quality),
       },
+      {
+        /* v3.6.0：酷狗 hash + level 直取（PHP 网关，返回直链文本或 JSON） */
+        id: 'nianxin-kg',
+        timeout: 9000,
+        run: async (mi) => resolveJsonUrl(
+          kgNianxinUrl(kgHashOf(mi), quality),
+          { Referer: 'https://music.nxinxz.com/' },
+          'nianxin-kg'
+        ),
+      },
+      {
+        /* v3.6.0：酷狗 hash + level 直取（另一套 PHP 网关，与上一条不同域名，
+         * 单一网关挂掉时仍有备用，两者不共享冷却状态） */
+        id: 'haitangsvip-kg',
+        timeout: 9000,
+        run: async (mi) => resolveJsonUrl(
+          kgHaitangSoulUrl(kgHashOf(mi), quality),
+          { Referer: 'https://music.haitangw.cc/' },
+          'haitangsvip-kg'
+        ),
+      },
+      {
+        /* v3.6.0：GD Studio（source=kugou，hash 直取） */
+        id: 'gdstudio-kg',
+        timeout: 9000,
+        run: async (mi) => resolveJsonUrl(
+          gdStudioUrl('kg', plainIdOf('kg', mi), quality),
+          { Referer: 'https://music-api.gdstudio.xyz/' },
+          'gdstudio-kg'
+        ),
+      },
+      {
+        /* v3.6.0：Meting 系通用解析（server=kugou，hash 直取） */
+        id: 'qijieya-kg',
+        timeout: 9000,
+        run: async (mi) => resolveJsonUrl(
+          qijieyaUrl('kg', plainIdOf('kg', mi), quality),
+          { Referer: 'https://api.qijieya.cn/' },
+          'qijieya-kg'
+        ),
+      },
     ]
   }
   if (source === 'mg') {
@@ -1848,6 +2262,26 @@ function extraChains(source, quality) {
         trust: true,
         timeout: 9000,
         run: async (mi) => mgPlayInfo(mgIdList(mi), quality),
+      },
+      {
+        /* v3.6.0：GD Studio（source=migu，copyrightId 直取） */
+        id: 'gdstudio-mg',
+        timeout: 9000,
+        run: async (mi) => resolveJsonUrl(
+          gdStudioUrl('mg', plainIdOf('mg', mi), quality),
+          { Referer: 'https://music-api.gdstudio.xyz/' },
+          'gdstudio-mg'
+        ),
+      },
+      {
+        /* v3.6.0：Meting 系通用解析（server=migu） */
+        id: 'qijieya-mg',
+        timeout: 9000,
+        run: async (mi) => resolveJsonUrl(
+          qijieyaUrl('mg', plainIdOf('mg', mi), quality),
+          { Referer: 'https://api.qijieya.cn/' },
+          'qijieya-mg'
+        ),
       },
     ]
   }
@@ -2110,8 +2544,10 @@ async function getPic(source, musicInfo) {
 }
 
 /* ============ 洛雪注册 ============ */
-/* v3.5.0：五平台音质上限统一上探到 master / atmos_plus / atmos / hires。
- * 上游某一档取不到时由 degradeQuality 自动降档，不会向播放器抛错。 */
+/* v3.6.0：source 与 action 均与 v3.5.0 完全一致，不新增 source、不新增 action。
+ * 洛雪客户端对自定义源 source 有硬编码白名单（wy/tx/kw/kg/mg/local），
+ * 因此汽水（qs）不能作为独立 source 声明；新增后端一律挂在既有五个平台下。
+ * 音质上限沿用 v3.5.0 的 master / atmos_plus / atmos / hires。 */
 const SUPPORT_SOURCE = {
   wy: { name: '网易云', qualitys: ['128k', '192k', '320k', 'flac', 'hires', 'flac24bit', 'atmos', 'atmos_plus', 'master'] },
   tx: { name: 'QQ音乐', qualitys: ['128k', '320k', 'flac', 'hires', 'flac24bit', 'atmos', 'atmos_plus', 'master'] },

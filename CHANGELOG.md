@@ -11,6 +11,22 @@ AIGC:
 
 # 更新日志
 
+## v3.6.0（2027-01-02）
+
+从「多上游竞速」扩到「多上游 + 择优」，并给可播性判定补上第三道防线。source、action、音质档位与 3.5.0 完全一致。
+
+- 新增 15 条补充后端：`gdstudio-*`（五平台）、`qijieya-*`（五平台）、`bugpk-wy`、`tang-tx`、`lzmhhh-tx`、`nianxin-kg`、`haitangsvip-kg`；全部为明文 ID 契约、无密钥、无 IP 直连，不设 `trust` 只按低信任档参与竞速
+- 新增 `sniffAudioHead` 音频头魔数校验：探测 `Range` 由 2 字节扩到 64 字节，识别 `ID3/fLaC/OggS/RIFF/ADIF/ADTS/ftyp/MPEG` 帧同步，只拒绝「确证非音频」的 HTML / JSON / 错误文本，认不出则放行
+- 新增 `scoreCandidate` + `raceScored`：竞速由「首个成功即返回」改为「240ms 采集窗口内五项加权择优」（池位置、trust、首字节耗时、音频总字节数、健康评分），成功判据一项未放宽
+- `runChains` 首波改为按健康评分稳定排序后取 3 条并发，连败未达冷却阈值的链路当波即被挤出
+- 试听特征表追加 `/clip/`、`/sample/`、`/partial/`、`?trial=1`、`?audition=`、`?preview=`、`/试听/`；刻意不收裸 `30`/`60` 数字，避免误杀 `320k` 标记
+- 新增 `httpPostForm`：支持只接受表单编码的解析接口（`lzmhhh-tx`）
+- 域名池 30 → 35，链路总数 22 → 37（wy 10 / tx 9 / kw 6 / kg 7 / mg 5）
+- 明确不引入混淆包（fish_music、墨澜、六源合、独家音源v9、玉宁熙、aya、小Q、念心、三音源融合V9.9.9）、需密钥或注册网关的线路、IP 直连后端
+- 汽水（qs）不作为 source 声明：客户端 source 白名单硬编码，qs 会被丢弃；汽水/抖音按 track_id 工作、与 songmid 无可换算映射且返回风控码，故不引入，决策写入代码注释
+- 校验：`node --check` 通过，50 项自检全部通过（语法 1 + 内部函数与链路池 32 + 离线 mock 运行时 17，详见 [docs/static-check-v3.6.0.md](docs/static-check-v3.6.0.md)）
+- 改造依据逐条见 [docs/release-notes-v3.6.0.md](docs/release-notes-v3.6.0.md)
+
 ## v3.5.0（2026-12-27）
 
 从「取流能用」扩到「搜索 / 歌词 / 封面 / 音质全通」，并把酷狗、咪咕从跨平台回退升级为专用链路。

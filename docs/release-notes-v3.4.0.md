@@ -1,3 +1,14 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: 9902376ebe9a245bb2d60c0ae043b80c_314d4d8cfbc611f19b6352540072b1e8
+    ReservedCode1: M8d5Z4MsyAMjI5KmFwnvyXYOKerHvZrD4IxvLkcbRBrJMTZUhv5WpzC+8Zx3mWr2QADCz76ev76MQRGhu9oAkULi3ruy7QcCJaswFVhoRHvvP0+aYgcFEZq4UXPjbBhlXIyvuCRP4MeIinMPt3KPkpBxe8TnlBWHoEA60MkoYjdS1OlsIwQzqrfU6T4=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: 9902376ebe9a245bb2d60c0ae043b80c_314d4d8cfbc611f19b6352540072b1e8
+    ReservedCode2: M8d5Z4MsyAMjI5KmFwnvyXYOKerHvZrD4IxvLkcbRBrJMTZUhv5WpzC+8Zx3mWr2QADCz76ev76MQRGhu9oAkULi3ruy7QcCJaswFVhoRHvvP0+aYgcFEZq4UXPjbBhlXIyvuCRP4MeIinMPt3KPkpBxe8TnlBWHoEA60MkoYjdS1OlsIwQzqrfU6T4=
+---
+
 # 超级聚合音源·融合版 v3.4.0 发行说明
 
 | 项目 | 内容 |
@@ -87,3 +98,4 @@
 作者：SkylarHan · https://github.com/SkylarHan
 
 *（本文档部分内容由 AI 生成，仅供参考。）*
+*（内容由AI生成，仅供参考）*
